@@ -1969,13 +1969,30 @@ function clearInternMatch(){
 function urlHasFilterParam(){
   try {
     var p = new URLSearchParams(location.search);
-    return !!(p.get('industry') || p.get('field'));
+    // 'q' counts as a URL filter too, so a saved quiz match does not get
+    // layered on top of a search that arrived from a landing page link.
+    return !!(p.get('industry') || p.get('field') || (p.get('q') || '').trim());
   } catch(_){ return false; }
 }
 
 function checkInternDeepLink(){
   try {
     var params = new URLSearchParams(location.search);
+    // ?q=<text> : pre-fill the search box. The SEO landing pages link here with
+    // /internships?q=Deloitte, and before this the text was ignored, so students
+    // landed on the full list. The search box matches company, programme name and
+    // roles, exactly as if the student had typed it. It is capped at 60 characters
+    // and only ever placed in the input's value, never written into the page as HTML.
+    var qRaw = (params.get('q') || '').trim().slice(0, 60);
+    if (qRaw) {
+      var box = document.getElementById('search');
+      if (box) {
+        box.value = qRaw;
+        resetPage(); render();
+        // GA4: lets us see which landing-page searches actually arrive
+        if (typeof gtag === 'function') gtag('event','deeplink_landed',{app:'intern', q:qRaw});
+      }
+    }
     var indRaw = params.get('industry');
     if (indRaw) {
       var indKey = indRaw.trim();
