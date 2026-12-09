@@ -417,3 +417,35 @@ body{background:#060a14;font-family:var(--sans);display:flex;justify-content:cen
 .chip:active{transform:scale(.93)}
 .hub-card{transition:transform .15s cubic-bezier(.2,.8,.4,1),border-color .2s,background .2s}
 .hub-card:active{transform:scale(.97)}
+
+/* ══════════════════════════════════════════════════════════════
+   REAL PHONES (9 Dec 2026)
+   Everything above draws a 390 x 820 "phone" in the middle of a
+   laptop screen. On an actual phone that frame is taller than the
+   screen (and gets shrunk to 90%), so the bottom nav and the Next
+   button fall off the edge. Below 768px we drop the frame and let
+   the app fill the whole screen instead.
+   This file is shared, so the fix applies to every MyIntern tool
+   page: hub, CV builder, gap analysis, interview practice, match.
+   ══════════════════════════════════════════════════════════════ */
+@media(max-width:768px){
+  /* page no longer needs to centre a frame */
+  body{display:block;min-height:0;background:var(--bg)}
+  /* fill the screen. 100dvh = the visible height on phones, which changes as
+     the browser's address bar slides away. 100vh stays as the fallback. */
+  .phone{width:100%;height:100vh;height:100dvh;border-radius:0;border:0;box-shadow:none;transform:none}
+  /* keep the nav clear of the iPhone home-bar area */
+  .bottom-nav{height:calc(56px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px)}
+  .has-bottom-nav .screen-container{bottom:calc(56px + env(safe-area-inset-bottom,0px))}
+  /* iPhone Safari zooms the whole page in when you tap a text box whose
+     font is under 16px, and does not zoom back out. 16px stops that. */
+  .phone input,.phone textarea,.phone select{font-size:16px}
+}
+
+/* LAPTOPS (9 Dec 2026)
+   The frame was a fixed 820px tall. A normal laptop shows about 650 to 700px
+   of page, so the bottom nav sat below the fold and students had to scroll
+   the page to find it. Now the frame is never taller than the window. */
+@media(min-width:769px){
+  .phone{height:min(820px,calc(100vh - 32px));transform:none}
+}
