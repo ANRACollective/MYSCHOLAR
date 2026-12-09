@@ -1580,6 +1580,7 @@ async function logSearch(term, count) {
   try {
     await fetch(`${SB_URL}/rest/v1/search_logs`, {
       method: 'POST',
+      keepalive: true,   // lets the log finish even if the student taps a result and the page changes
       headers: {
         'apikey': SB_KEY,
         'Authorization': `Bearer ${SB_KEY}`,
@@ -1684,10 +1685,67 @@ function fillSearch(chipEl) {
     return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
+  // ── Search words (9 Dec 2026) ─────────────────────────────
+  // The old dropdown looked for the whole phrase as one string, so
+  // "mara scholarship 2027" found nothing even though "mara" finds six.
+  // Now the phrase is split into words, filler words are dropped, and a
+  // record matches when it contains every remaining word in any order.
+  // Same idea as the search on the scholarships page.
+  const HP_ALIASES = {
+    perakaunan:'accounting', akaun:'accounting', kejuruteraan:'engineering',
+    perubatan:'medicine', undang:'law', politeknik:'polytechnic', kadet:'cadet'
+  };
+  const HP_NOISE = new Set([
+    'scholarship','scholarships','biasiswa','malaysia','malaysian',
+    '2024','2025','2026','2027','2028','2029',
+    'the','of','for','in','a','an','and','to','my','me','i',
+    'dan','di','untuk','yang','ke','dari','pada','negeri'
+  ]);
+  function hpTokens(q) {
+    return String(q || '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')        // punctuation becomes a space
+      .split(' ')
+      .map(t => HP_ALIASES[t] || t)
+      .filter(t => t && !HP_NOISE.has(t))
+      .slice(0, 6);                        // cap so a pasted essay cannot build a huge query
+  }
+
+  // ── Search logging ─────────────────────────────────────────
+  // Before: every pause of 0.3s was logged, so one student typing
+  // "mara biasiswa" produced rows for "mar", "mara b", "mara bia"... and most
+  // of those half-words counted as zero-result searches.
+  // Now: we remember the latest search and only log it once the student has
+  // stopped typing for 1.5s, or is leaving the page. One search, one row.
+  let pendingLog = null, logTimer = null;
+  function flushLog() {
+    clearTimeout(logTimer);
+    if (!pendingLog) return;
+    const p = pendingLog; pendingLog = null;
+    logSearch(p.q, p.count);
+    if (typeof gtag !== 'undefined') {
+      gtag('event', 'homepage_search', { search_term: p.q, result_count: p.count });
+      // GA4 EVENT: a finished search that found nothing
+      if (p.count === 0) gtag('event', 'search_zero_results', { search_term: p.q.toLowerCase(), page: 'homepage' });
+    }
+  }
+  function queueLog(q, count) {
+    clearTimeout(logTimer);
+    if (q.length < 3) { pendingLog = null; return; }
+    pendingLog = { q: q, count: count };
+    logTimer = setTimeout(flushLog, 1500);
+  }
+  window.addEventListener('pagehide', flushLog);
+
   function render(results, q) {
     focusIdx = -1;
     if (!results.length) {
-      dd.innerHTML = `<div class="sd-msg">No results for "${esc(q)}"</div>`;
+      // Zero-result fallback: never leave the student at a dead end.
+      // ?field=open switches on the "Any field" chip on the scholarships page.
+      dd.innerHTML = `<div class="sd-msg">No results for "${esc(q)}"</div>
+        <a class="sd-see-all" id="sd-opt-0" role="option" href="scholarships?field=open"
+          onclick="if(typeof gtag!='undefined')gtag('event','zero_result_fallback_click',{search_term:'${esc(q).replace(/'/g,'').toLowerCase()}',page:'homepage'})">
+          See scholarships open to <strong>any field</strong> &nbsp;→</a>`;
+      items = Array.from(dd.querySelectorAll('.sd-see-all'));
       sdOpen();
       var st = document.getElementById('sdStatus'); if (st) st.textContent = 'No results for ' + q;
       return;
@@ -1724,21 +1782,23 @@ function fillSearch(chipEl) {
     dd.innerHTML = '<div class="sd-msg">Searching…</div>';
     sdOpen();
     try {
-      const encoded = encodeURIComponent(q);
-      const url = `${SB_URL}/rest/v1/scholarships_full?select=id,name,provider,amt,url` +
-                  `&or=(name.ilike.*${encoded}*,provider.ilike.*${encoded}*,notes.ilike.*${encoded}*)&limit=6`;
+      // Every word must appear somewhere in the record's search_text
+      // (a ready-made lowercase blend of name, provider and notes in the view).
+      // Words are letters and digits only after hpTokens(), so they are safe in the URL.
+      const tokens = hpTokens(q);
+      const filter = tokens.length
+        ? `&and=(${tokens.map(t => `search_text.ilike.*${t}*`).join(',')})`
+        : '';   // only filler words typed ("biasiswa 2027"): show a first handful instead of nothing
+      const url = `${SB_URL}/rest/v1/scholarships_full?select=id,name,provider,amt,url${filter}&limit=6`;
       const res = await fetch(url, {
         headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${SB_KEY}` }
       });
       if (!res.ok) throw new Error('fetch error');
       const data = await res.json();
+      if (q !== currentQuery) return;   // an older, slower answer arrived after a newer search: ignore it
       render(data, q);
-      // Log to Supabase search_logs + GA4 after a short debounce pause
-      // (we only log when results actually come back, not on every keystroke)
-      logSearch(q, data.length);
-      if (typeof gtag !== 'undefined') {
-        gtag('event', 'homepage_search', { search_term: q, result_count: data.length });
-      }
+      // Queue the log. It is written once typing stops (see flushLog above).
+      queueLog(q, data.length);
     } catch(e) {
       dd.innerHTML = '<div class="sd-msg">Could not load results — try searching on the next page.</div>';
     }
