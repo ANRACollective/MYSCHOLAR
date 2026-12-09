@@ -2364,7 +2364,14 @@ const TOKEN_ALIASES = {
 // never present in the stored record, so requiring them kills the whole match.
 const NOISE_TOKENS = new Set([
   'negeri','the','of','for','in','a','an','and','to','my','me','i',
-  'dan','di','untuk','yang','ke','dari','pada'
+  'dan','di','untuk','yang','ke','dari','pada',
+  // Added 9 Dec 2026 from the search logs. Students type Google-style phrases
+  // like "mara scholarship 2027" or "acca scholarship malaysia 2027". Every
+  // record here is a scholarship for Malaysians, and almost none mention a
+  // year, so these words only ever turned a good search into zero results.
+  // ("biasiswa" is already aliased to "scholarship" above, so it drops too.)
+  'scholarship','scholarships','malaysia','malaysian',
+  '2024','2025','2026','2027','2028','2029'
 ]);
 
 // Strip punctuation so "al azha" matches "Al-Azhar" and "(TESP)" matches "tesp".
@@ -2954,7 +2961,16 @@ function render(){
   // Render cards
   const grid = document.getElementById('cardGrid');
   if(!n){
-    grid.innerHTML = `<div class="no-results"><h3>No results found</h3><p>Try removing a filter or changing your search term.</p></div>`;
+    // Zero-result fallback (9 Dec 2026): instead of a dead end, point the
+    // student at scholarships that accept any field of study. Only offered
+    // when they typed a search, because that is where the dead ends happen.
+    const _zq = document.getElementById('si').value.trim();
+    const _anyN = DATA.filter(x => x.fieldTags.includes('Any')).length;
+    const _fallback = (_zq && _anyN)
+      ? `<p style="margin-top:14px">${_anyN} scholarships are open to any field of study.</p>
+         <button type="button" onclick="showAnyFieldFallback()" style="margin-top:12px;padding:12px 22px;border-radius:999px;border:0;background:var(--midnight);color:#fff;font:inherit;font-weight:600;cursor:pointer">Show me those</button>`
+      : '';
+    grid.innerHTML = `<div class="no-results"><h3>No results found</h3><p>Try removing a filter or changing your search term.</p>${_fallback}</div>`;
     document.getElementById('paginationBar').innerHTML = '';
     return;
   }
@@ -3038,6 +3054,25 @@ const _sessionId = Math.random().toString(36).slice(2, 10);
 // Avoids logging every keypress. Only captures complete, intentional searches.
 let _searchDebounce = null;
 
+// Tapped from the "No results" screen. Clears the search that found nothing
+// and switches on the "Any field" chip, so the student always leaves with a list.
+function showAnyFieldFallback(){
+  const input = document.getElementById('si');
+  const term = input.value.trim().toLowerCase();
+  // GA4 EVENT: how often the fallback rescues a dead-end search
+  if(typeof gtag !== 'undefined'){
+    gtag('event','zero_result_fallback_click',{event_category:'engagement',search_term:term});
+  }
+  input.value = '';
+  const clearBtn = document.getElementById('searchClear');
+  if(clearBtn) clearBtn.classList.remove('visible');
+  activeChips.add('fAny');
+  document.querySelectorAll('[data-f="fAny"]').forEach(c=>c.classList.add('on'));
+  updateFilterUI();
+  resetPage();
+  render();
+}
+
 function onSearchInput(){
   const q = document.getElementById('si').value;
   const clearBtn = document.getElementById('searchClear');
@@ -3051,8 +3086,22 @@ function onSearchInput(){
     _searchDebounce = setTimeout(() => {
       const term = q.trim().toLowerCase();
 
+      // If the scholarship data has not arrived yet, every search looks like
+      // zero results. Skip the log so those false zeros stay out of the numbers.
+      if(!DATA.length) return;
+
       // Count how many results are currently showing
       const resultsCount = filteredItems ? filteredItems.length : null;
+
+      // GA4 EVENT: a search that found nothing. Shows up within a day in
+      // GA4 → Events → search_zero_results, so data gaps are visible without SQL.
+      if(resultsCount === 0 && typeof gtag !== 'undefined'){
+        gtag('event', 'search_zero_results', {
+          event_category: 'engagement',
+          search_term: term,
+          page: 'scholarships'
+        });
+      }
 
       // Collect which filter chips are currently active
       const activeFilters = activeChips ? Array.from(activeChips) : [];
