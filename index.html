@@ -1116,6 +1116,9 @@ footer {
 .sd-see-all:hover, .sd-see-all.sd-focused { background: rgba(255,255,255,.08); color: rgba(255,255,255,.85); }
 .sd-see-all strong { color: rgba(255,255,255,.7); font-weight: 600; }
 .sd-msg { padding: 16px 18px; font-size: 13px; color: rgba(255,255,255,.3); text-align: center; }
+/* Screen-reader-only text. The dropdown announces "6 results found" for blind users;
+   this class was used but never defined, so the line was showing on screen for everyone. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 </style>
 </head>
 <body>
@@ -1744,7 +1747,7 @@ function fillSearch(chipEl) {
       dd.innerHTML = `<div class="sd-msg">No results for "${esc(q)}"</div>
         <a class="sd-see-all" id="sd-opt-0" role="option" href="scholarships?field=open"
           onclick="if(typeof gtag!='undefined')gtag('event','zero_result_fallback_click',{search_term:'${esc(q).replace(/'/g,'').toLowerCase()}',page:'homepage'})">
-          See scholarships open to <strong>any field</strong> &nbsp;→</a>`;
+          <span>See scholarships open to <strong>any field</strong></span><span>→</span></a>`;
       items = Array.from(dd.querySelectorAll('.sd-see-all'));
       sdOpen();
       var st = document.getElementById('sdStatus'); if (st) st.textContent = 'No results for ' + q;
